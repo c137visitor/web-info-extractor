@@ -1,0 +1,74 @@
+name: Test and build
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python tests, Ruff and distributions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+      - name: Restore locked dependencies
+        run: uv sync --locked --group dev
+      - name: Run offline tests
+        run: uv run --no-sync pytest -q
+      - name: Ruff lint
+        run: uv run --no-sync ruff check .
+      - name: Ruff format
+        run: uv run --no-sync ruff format --check .
+      - name: Build wheel and sdist
+        run: |
+          uv build
+          ls -lh dist/*.whl
+          ls -lh dist/*.tar.gz
+      - name: Verify wheel outside the source tree
+        run: |
+          uv venv "$RUNNER_TEMP/wheel-check"
+          python_bin="$RUNNER_TEMP/wheel-check/bin/python"
+          uv pip install --python "$python_bin" dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$python_bin" -I - <<'PY'
+          from web_info_extractor.extractor import parse_html
+          html = '<title>Demo</title><a href="/docs">A</a><a href="/docs">B</a>'
+          page = parse_html(html, "https://example.com/")
+          print(page)
+          assert page.title == "Demo" and page.link_count == 1
+          assert page.links == ["https://example.com/docs"]
+          PY
+      - name: Save Python distributions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-distributions
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  docker:
+    name: Build image and test offline
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build Docker image
+        run: docker build -t web-info-extractor:ci -t web-info-extractor:0.1.0 .
+      - name: Inspect image and run default command
+        run: |
+          docker images web-info-extractor
+          docker run --rm --network none web-info-extractor:0.1.0

@@ -12,6 +12,9 @@ dependencies = [
     "requests>=2.34.2",
 ]
 
+[project.urls]
+Repository = "https://github.com/c137visitor/web-info-extractor"
+
 [project.scripts]
 web-info-extractor = "web_info_extractor:main"
 
